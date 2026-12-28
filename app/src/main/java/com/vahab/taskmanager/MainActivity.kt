@@ -106,6 +106,11 @@ class MainActivity : Activity() {
     private lateinit var list: LinearLayout
     private lateinit var search: EditText
     private lateinit var countLabel: TextView
+    private lateinit var detailFilter: EditText
+    private lateinit var filterType: Spinner
+    private lateinit var sortType: Spinner
+    private lateinit var sortDirection: Button
+    private var ascending = true
     private var filterMode = "active"
     private val statuses = arrayOf("جدید","در حال انجام","در انتظار پاسخ","انجام‌شده","متوقف‌شده")
     private val navy = Color.rgb(25,  forty(), 75)
@@ -143,7 +148,19 @@ class MainActivity : Activity() {
             hint="جستجو در نام فرد، عنوان یا شماره نامه"; textSize=14f; isSingleLine=true
             setPadding(dp(14),0,dp(14),0); background=bg(Color.WHITE,dp(14).toFloat(),Color.rgb(225,232,240))
         }
-        root.addView(search,LinearLayout.LayoutParams(-1,dp(50)).apply { topMargin=dp(4); bottomMargin=dp(10) })
+        root.addView(search,LinearLayout.LayoutParams(-1,dp(50)).apply { topMargin=dp(4); bottomMargin=dp(8) })
+        val filterRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        filterType=Spinner(this).apply { adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,listOf("همه موارد","عنوان","نام فرد","تاریخ مهلت")) }
+        detailFilter=EditText(this).apply { hint="عبارت فیلتر"; textSize=13f; isSingleLine=true; setPadding(dp(10),0,dp(10),0); background=bg(Color.WHITE,dp(12).toFloat(),Color.rgb(225,232,240)) }
+        filterRow.addView(filterType,LinearLayout.LayoutParams(dp(112),dp(46)))
+        filterRow.addView(detailFilter,LinearLayout.LayoutParams(0,dp(46),1f).apply { marginStart=dp(7) })
+        root.addView(filterRow,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(6) })
+        val sortRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        sortType=Spinner(this).apply { adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,listOf("مرتب‌سازی: مهلت پاسخ","مرتب‌سازی: عنوان","مرتب‌سازی: نام فرد")) }
+        sortDirection=Button(this).apply { text="صعودی ↑"; textSize=12f; setOnClickListener { ascending=!ascending; text=if(ascending) "صعودی ↑" else "نزولی ↓"; refresh(search.text.toString()) } }
+        sortRow.addView(sortType,LinearLayout.LayoutParams(0,dp(44),1f))
+        sortRow.addView(sortDirection,LinearLayout.LayoutParams(dp(105),dp(44)))
+        root.addView(sortRow,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(6) })
         val filters=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         val activeBtn=filterButton("جاری", "active")
         val doneBtn=filterButton("انجام‌شده", "done")
@@ -164,6 +181,19 @@ class MainActivity : Activity() {
             override fun onTextChanged(s:CharSequence?, start:Int,before:Int,count:Int) { refresh(s?.toString() ?: "") }
             override fun afterTextChanged(s:Editable?) {}
         })
+        detailFilter.addTextChangedListener(object:TextWatcher {
+            override fun beforeTextChanged(s:CharSequence?, start:Int,count:Int,after:Int) {}
+            override fun onTextChanged(s:CharSequence?, start:Int,before:Int,count:Int) { refresh(search.text.toString()) }
+            override fun afterTextChanged(s:Editable?) {}
+        })
+        filterType.onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent:AdapterView<*>?) {}
+            override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long) { refresh(search.text.toString()) }
+        }
+        sortType.onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent:AdapterView<*>?) {}
+            override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long) { refresh(search.text.toString()) }
+        }
         updateFilterButtons(activeBtn,doneBtn,allBtn)
         refresh()
     }
@@ -178,7 +208,19 @@ class MainActivity : Activity() {
         if(!::list.isInitialized) return
         list.removeAllViews()
         val all=db.tasks(q)
-        val items=when(filterMode) { "done"->all.filter{it.status=="انجام‌شده"}; "all"->all; else->all.filter{it.status!="انجام‌شده"} }
+        var items=when(filterMode) { "done"->all.filter{it.status=="انجام‌شده"}; "all"->all; else->all.filter{it.status!="انجام‌شده"} }
+        val term=if(::detailFilter.isInitialized) detailFilter.text.toString().trim() else ""
+        if(term.isNotEmpty()) items=when(if(::filterType.isInitialized) filterType.selectedItemPosition else 0) {
+            1 -> items.filter { it.title.contains(term,true) }
+            2 -> items.filter { it.people.contains(term,true) }
+            3 -> items.filter { it.deadline.contains(term,true) }
+            else -> items.filter { it.title.contains(term,true) || it.people.contains(term,true) || it.deadline.contains(term,true) }
+        }
+        items=when(if(::sortType.isInitialized) sortType.selectedItemPosition else 0) {
+            1 -> if(ascending) items.sortedBy { it.title.lowercase(Locale.ROOT) } else items.sortedByDescending { it.title.lowercase(Locale.ROOT) }
+            2 -> if(ascending) items.sortedBy { it.people.lowercase(Locale.ROOT) } else items.sortedByDescending { it.people.lowercase(Locale.ROOT) }
+            else -> if(ascending) items.sortedBy { it.deadline.ifBlank { "9999/99/99" } } else items.sortedByDescending { it.deadline.ifBlank { "" } }
+        }
         countLabel.text="نمایش ${items.size} وظیفه"
         if(items.isEmpty()) {
             val empty=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(18),dp(42),dp(18),dp(42)); background=bg(Color.WHITE,dp(18).toFloat()) }
