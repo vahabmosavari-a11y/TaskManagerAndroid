@@ -110,7 +110,7 @@ class MainActivity : Activity() {
         actions.addView(addTask,LinearLayout.LayoutParams(0,dp(48),1f).apply { marginStart=dp(6) })
         root.addView(actions)
         search=EditText(this).apply {
-            hint="جستجو در نام فرد، عنوان یا شماره نامه"; textSize=14f; singleLine=true
+            hint="جستجو در نام فرد، عنوان یا شماره نامه"; textSize=14f; isSingleLine=true
             setPadding(dp(14),0,dp(14),0); background=bg(Color.WHITE,dp(14).toFloat(),Color.rgb(225,232,240))
         }
         root.addView(search,LinearLayout.LayoutParams(-1,dp(50)).apply { topMargin=dp(4); bottomMargin=dp(10) })
@@ -119,7 +119,7 @@ class MainActivity : Activity() {
         val doneBtn=filterButton("انجام‌شده", "done")
         val allBtn=filterButton("همه", "all")
         filters.addView(activeBtn,LinearLayout.LayoutParams(0,dp(42),1f).apply { marginEnd=dp(4) })
-        filters.addView(doneBtn,LinearLayout.LayoutParams(0,dp(42),1f).apply { marginHorizontal=dp(4) })
+        filters.addView(doneBtn,LinearLayout.LayoutParams(0,dp(42),1f).apply { marginStart=dp(4); marginEnd=dp(4) })
         filters.addView(allBtn,LinearLayout.LayoutParams(0,dp(42),1f).apply { marginStart=dp(4) })
         root.addView(filters)
         countLabel=text("",12f,Color.rgb(105,119,137)).apply { setPadding(dp(3),dp(9),0,dp(4)) }
@@ -139,7 +139,7 @@ class MainActivity : Activity() {
     }
     private fun filterButton(label:String, mode:String): TextView = TextView(this).apply {
         text=label; gravity=Gravity.CENTER; textSize=14f; typeface=Typeface.DEFAULT_BOLD
-        setOnClickListener { filterMode=mode; refresh(); val parent=(parent as? LinearLayout); parent?.let { for(i in 0 until it.childCount) { val v=it.getChildAt(i); if(v is TextView) { val m=when(i){"0"->"active";"1"->"done";else->"all"}; v.background=bg(if(m==filterMode) accent else Color.WHITE,dp(13).toFloat(),if(m==filterMode)null else Color.rgb(225,232,240)); v.setTextColor(if(m==filterMode) Color.WHITE else navy) } } } }
+        setOnClickListener { filterMode=mode; refresh(); val parent=(parent as? LinearLayout); parent?.let { for(i in 0 until it.childCount) { val v=it.getChildAt(i); if(v is TextView) { val m=when(i){0->"active";1->"done";else->"all"}; v.background=bg(if(m==filterMode) accent else Color.WHITE,dp(13).toFloat(),if(m==filterMode)null else Color.rgb(225,232,240)); v.setTextColor(if(m==filterMode) Color.WHITE else navy) } } } }
     }
     private fun updateFilterButtons(a:TextView,d:TextView,all:TextView) {
         listOf(a to "active",d to "done",all to "all").forEach { (v,m) -> v.background=bg(if(m==filterMode) accent else Color.WHITE,dp(13).toFloat(),if(m==filterMode)null else Color.rgb(225,232,240)); v.setTextColor(if(m==filterMode) Color.WHITE else navy) }
