@@ -2,15 +2,23 @@ package com.vahab.taskmanager
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.os.Bundle
-import android.text.Editable
-import android.text.TextWatcher
-import android.view.Gravity
-import android.view.View
-import android.widget.*
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.view.Gravity
+import android.view.View
+import android.widget.*
+import android.text.Editable
+import android.text.TextWatcher
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 data class Person(val id: Long, val name: String)
 data class TaskItem(val id: Long, val title: String, val description: String, val letterNo: String, val startDate: String, val deadline: String, val status: String, val people: String)
@@ -25,7 +33,7 @@ class Db(context: android.content.Context) : SQLiteOpenHelper(context, "tasks.db
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
     fun addPerson(name: String) { writableDatabase.insertOrThrow("people", null, ContentValues().apply { put("name", name.trim()) }) }
     fun people(): List<Person> {
-        val out = mutableListOf<Person>()
+        val out=mutableListOf<Person>()
         readableDatabase.rawQuery("SELECT id,name FROM people ORDER BY name", null).use { c -> while(c.moveToNext()) out.add(Person(c.getLong(0), c.getString(1))) }
         return out
     }
@@ -52,7 +60,7 @@ class Db(context: android.content.Context) : SQLiteOpenHelper(context, "tasks.db
     fun stages(taskId:Long): List<String> {
         val out=mutableListOf<String>()
         readableDatabase.rawQuery("SELECT description,letter_no,stage_date,status FROM stages WHERE task_id=? ORDER BY id", arrayOf(taskId.toString())).use { c ->
-            while(c.moveToNext()) out.add("شرح: ${c.getString(0)}\nشماره نامه: ${c.getString(1)}\nتاریخ: ${c.getString(2)}\nوضعیت: ${c.getString(3)}")
+            while(c.moveToNext()) out.add("شرح: ${c.getString(0)}\nشماره نامه: ${c.getString(1)}\nتاریخ و ساعت: ${c.getString(2)}\nوضعیت: ${c.getString(3)}")
         }
         return out
     }
@@ -67,24 +75,57 @@ class MainActivity : Activity() {
     private lateinit var db: Db
     private lateinit var list: LinearLayout
     private lateinit var search: EditText
+    private lateinit var countLabel: TextView
+    private var filterMode = "active"
     private val statuses = arrayOf("جدید","در حال انجام","در انتظار پاسخ","انجام‌شده","متوقف‌شده")
+    private val navy = Color.rgb(25,  forty(), 75)
+    private val accent = Color.rgb(31, 145, 155)
+    private fun forty() = 48
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         db=Db(this)
+        window.statusBarColor=Color.rgb(19,38,66)
+        window.navigationBarColor=Color.rgb(19,38,66)
         render()
     }
+    private fun bg(color:Int, radius:Float=18f, stroke:Int?=null): GradientDrawable =
+        GradientDrawable().apply { setColor(color); cornerRadius=radius; if(stroke!=null) setStroke(1,stroke) }
+    private fun text(value:String, size:Float, color:Int=Color.rgb(35,48,66), bold:Boolean=false): TextView =
+        TextView(this).apply { text=value; textSize=size; setTextColor(color); if(bold) setTypeface(null,Typeface.BOLD) }
+    private fun dp(v:Int)= (v*resources.displayMetrics.density).toInt()
     private fun render() {
-        val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(20,20,20,12) }
-        val title=TextView(this).apply { text="مدیریت وظایف"; textSize=25f; gravity=Gravity.CENTER; setPadding(0,8,0,18) }
-        root.addView(title)
-        val buttons=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
-        buttons.addView(Button(this).apply { text="افزودن فرد"; setOnClickListener { addPersonDialog() } }, LinearLayout.LayoutParams(0,-2,1f))
-        buttons.addView(Button(this).apply { text="وظیفه جدید"; setOnClickListener { addTaskDialog() } }, LinearLayout.LayoutParams(0,-2,1f))
-        root.addView(buttons)
-        search=EditText(this).apply { hint="جستجو: نام فرد، عنوان یا شماره نامه"; isSingleLine = true }
-        root.addView(search)
-        val sc=ScrollView(this)
-        list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(12),dp(16),dp(10)); setBackgroundColor(Color.rgb(244,247,251)) }
+        val header=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL; setPadding(dp(20),dp(18),dp(20),dp(18))
+            background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(Color.rgb(19,38,66),Color.rgb(29,91,112))).apply { cornerRadius=dp(22).toFloat() }
+        }
+        header.addView(text("مدیریت وظایف",24f,Color.WHITE,true))
+        header.addView(text("پیگیری مکاتبات و مسئولیت‌ها",13f,Color.rgb(215,232,239)).apply { setPadding(0,dp(5),0,0) })
+        root.addView(header,LinearLayout.LayoutParams(-1,-2))
+        val actions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; setPadding(0,dp(12),0,dp(8)) }
+        val addPerson=Button(this).apply { text="＋ افزودن فرد"; setTextColor(navy); background=bg(Color.WHITE,dp(14).toFloat(),Color.rgb(225,232,240)); setOnClickListener { addPersonDialog() } }
+        val addTask=Button(this).apply { text="＋ وظیفه جدید"; setTextColor(Color.WHITE); background=bg(accent,dp(14).toFloat()); setOnClickListener { addTaskDialog() } }
+        actions.addView(addPerson,LinearLayout.LayoutParams(0,dp(48),1f).apply { marginEnd=dp(6) })
+        actions.addView(addTask,LinearLayout.LayoutParams(0,dp(48),1f).apply { marginStart=dp(6) })
+        root.addView(actions)
+        search=EditText(this).apply {
+            hint="جستجو در نام فرد، عنوان یا شماره نامه"; textSize=14f; singleLine=true
+            setPadding(dp(14),0,dp(14),0); background=bg(Color.WHITE,dp(14).toFloat(),Color.rgb(225,232,240))
+        }
+        root.addView(search,LinearLayout.LayoutParams(-1,dp(50)).apply { topMargin=dp(4); bottomMargin=dp(10) })
+        val filters=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        val activeBtn=filterButton("جاری", "active")
+        val doneBtn=filterButton("انجام‌شده", "done")
+        val allBtn=filterButton("همه", "all")
+        filters.addView(activeBtn,LinearLayout.LayoutParams(0,dp(42),1f).apply { marginEnd=dp(4) })
+        filters.addView(doneBtn,LinearLayout.LayoutParams(0,dp(42),1f).apply { marginHorizontal=dp(4) })
+        filters.addView(allBtn,LinearLayout.LayoutParams(0,dp(42),1f).apply { marginStart=dp(4) })
+        root.addView(filters)
+        countLabel=text("",12f,Color.rgb(105,119,137)).apply { setPadding(dp(3),dp(9),0,dp(4)) }
+        root.addView(countLabel)
+        val sc=ScrollView(this).apply { clipToPadding=false }
+        list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(0,0,0,dp(8)) }
         sc.addView(list)
         root.addView(sc,LinearLayout.LayoutParams(-1,0,1f))
         setContentView(root)
@@ -93,44 +134,82 @@ class MainActivity : Activity() {
             override fun onTextChanged(s:CharSequence?, start:Int,before:Int,count:Int) { refresh(s?.toString() ?: "") }
             override fun afterTextChanged(s:Editable?) {}
         })
+        updateFilterButtons(activeBtn,doneBtn,allBtn)
         refresh()
     }
+    private fun filterButton(label:String, mode:String): TextView = TextView(this).apply {
+        text=label; gravity=Gravity.CENTER; textSize=14f; typeface=Typeface.DEFAULT_BOLD
+        setOnClickListener { filterMode=mode; refresh(); val parent=(parent as? LinearLayout); parent?.let { for(i in 0 until it.childCount) { val v=it.getChildAt(i); if(v is TextView) { val m=when(i){"0"->"active";"1"->"done";else->"all"}; v.background=bg(if(m==filterMode) accent else Color.WHITE,dp(13).toFloat(),if(m==filterMode)null else Color.rgb(225,232,240)); v.setTextColor(if(m==filterMode) Color.WHITE else navy) } } } }
+    }
+    private fun updateFilterButtons(a:TextView,d:TextView,all:TextView) {
+        listOf(a to "active",d to "done",all to "all").forEach { (v,m) -> v.background=bg(if(m==filterMode) accent else Color.WHITE,dp(13).toFloat(),if(m==filterMode)null else Color.rgb(225,232,240)); v.setTextColor(if(m==filterMode) Color.WHITE else navy) }
+    }
     private fun refresh(q:String="") {
+        if(!::list.isInitialized) return
         list.removeAllViews()
-        val items=db.tasks(q)
-        if(items.isEmpty()) list.addView(TextView(this).apply { text="هنوز وظیفه‌ای ثبت نشده است"; textSize=16f; gravity=Gravity.CENTER; setPadding(8,40,8,8) })
+        val all=db.tasks(q)
+        val items=when(filterMode) { "done"->all.filter{it.status=="انجام‌شده"}; "all"->all; else->all.filter{it.status!="انجام‌شده"} }
+        countLabel.text="نمایش ${items.size} وظیفه"
+        if(items.isEmpty()) {
+            val empty=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; setPadding(dp(18),dp(42),dp(18),dp(42)); background=bg(Color.WHITE,dp(18).toFloat()) }
+            empty.addView(text(if(filterMode=="active") "همه کارها روبه‌راه است!" else "موردی برای نمایش وجود ندارد",18f,navy,true))
+            empty.addView(text("برای شروع، یک وظیفه جدید ثبت کن",13f,Color.GRAY).apply { setPadding(0,dp(8),0,0) })
+            list.addView(empty); return
+        }
         items.forEach { t ->
-            val card=TextView(this).apply {
-                text="◆ ${t.title}\nمسئول: ${t.people}\nشماره نامه: ${t.letterNo}\nمهلت پاسخ: ${t.deadline}\nوضعیت: ${t.status}\n\nبرای مشاهده مراحل لمس کنید"
-                textSize=16f; setPadding(14,14,14,14); setBackgroundResource(android.R.drawable.dialog_holo_light_frame)
-                setOnClickListener { taskDetails(t) }
-            }
-            list.addView(card,LinearLayout.LayoutParams(-1,-2).apply { setMargins(0,8,0,8) })
+            val card=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(14),dp(16),dp(14)); background=bg(Color.WHITE,dp(18).toFloat(),Color.rgb(231,236,243)); elevation=dp(2).toFloat() }
+            val top=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+            top.addView(text(t.title,17f,navy,true),LinearLayout.LayoutParams(0,-2,1f))
+            val chip=text(t.status,11f,if(t.status=="انجام‌شده") Color.rgb(35,125,83) else accent,true).apply { setPadding(dp(9),dp(5),dp(9),dp(5)); background=bg(if(t.status=="انجام‌شده") Color.rgb(225,244,234) else Color.rgb(225,243,245),dp(20).toFloat()) }
+            top.addView(chip)
+            card.addView(top)
+            card.addView(text("مسئول: ${t.people}",13f,Color.rgb(89,105,124)).apply { setPadding(0,dp(10),0,dp(4)) })
+            if(t.letterNo.isNotBlank()) card.addView(text("شماره نامه: ${t.letterNo}",12f,Color.rgb(89,105,124)))
+            card.addView(text("مهلت پاسخ: ${t.deadline.ifBlank{"تعیین نشده"}}",13f,Color.rgb(31,105,117),true).apply { setPadding(0,dp(7),0,dp(2)) })
+            card.addView(text("برای مشاهده جزئیات و مراحل لمس کن",11f,Color.rgb(145,155,168)).apply { setPadding(0,dp(8),0,0) })
+            card.setOnClickListener { taskDetails(t) }
+            list.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(10) })
         }
     }
-    private fun field(hintText:String): EditText = EditText(this).apply { hint=hintText }
+    private fun field(hintText:String): EditText = EditText(this).apply { hint=hintText; textSize=14f }
+    private fun dateTimeField(label:String): EditText = EditText(this).apply {
+        hint=label; isFocusable=false; isClickable=true; textSize=14f
+        setCompoundDrawablesWithIntrinsicBounds(0,0,android.R.drawable.ic_menu_my_calendar,0)
+        setOnClickListener { chooseDateTime(this) }
+    }
+    private fun chooseDateTime(target:EditText) {
+        val c=Calendar.getInstance()
+        DatePickerDialog(this,{ _,year,month,day ->
+            c.set(year,month,day)
+            TimePickerDialog(this,{ _,hour,minute ->
+                c.set(Calendar.HOUR_OF_DAY,hour); c.set(Calendar.MINUTE,minute)
+                target.setText(SimpleDateFormat("yyyy/MM/dd  HH:mm",Locale.getDefault()).format(c.time))
+            },c.get(Calendar.HOUR_OF_DAY),c.get(Calendar.MINUTE),true).show()
+        },c.get(Calendar.YEAR),c.get(Calendar.MONTH),c.get(Calendar.DAY_OF_MONTH)).show()
+    }
     private fun addPersonDialog() {
         val input=field("نام و نام خانوادگی")
         AlertDialog.Builder(this).setTitle("افزودن فرد").setView(input)
             .setPositiveButton("ذخیره") { _,_ ->
                 val name=input.text.toString().trim()
-                if(name.isNotEmpty()) try { db.addPerson(name); refresh() } catch (_:Exception) { toast("این فرد قبلاً ثبت شده است") }
+                if(name.isNotEmpty()) try { db.addPerson(name); refresh(search.text.toString()) } catch (_:Exception) { toast("این فرد قبلاً ثبت شده است") }
             }.setNegativeButton("انصراف",null).show()
     }
     private fun addTaskDialog() {
         val people=db.people()
         if(people.isEmpty()) { toast("ابتدا حداقل یک فرد تعریف کن"); return }
-        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(20,0,20,0) }
+        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),0,dp(18),0) }
         val title=field("عنوان وظیفه *"); val desc=field("توضیحات"); val letter=field("شماره نامه")
-        val start=field("تاریخ شروع (مثلاً 1405/10/08)")
-        val deadline=field("مهلت نهایی پاسخ (مثلاً 1405/10/20)")
+        val start=dateTimeField("انتخاب تاریخ و ساعت شروع")
+        val deadline=dateTimeField("انتخاب مهلت نهایی پاسخ")
         val status=Spinner(this).apply { adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,statuses.toList()) }
-        box.addView(title); box.addView(desc); box.addView(letter); box.addView(start); box.addView(deadline); box.addView(TextView(this).apply { text="وضعیت" }); box.addView(status)
+        listOf(title,desc,letter,start,deadline).forEach { box.addView(it) }
+        box.addView(text("وضعیت",13f,navy,true)); box.addView(status)
         val checks=mutableListOf<Pair<Long,CheckBox>>()
-        box.addView(TextView(this).apply { text="مسئولان وظیفه" })
+        box.addView(text("مسئولان وظیفه",13f,navy,true).apply { setPadding(0,dp(12),0,0) })
         people.forEach { p -> val cb=CheckBox(this).apply { text=p.name }; checks.add(p.id to cb); box.addView(cb) }
         val scroll=ScrollView(this).apply { addView(box) }
-        AlertDialog.Builder(this).setTitle("وظیفه جدید").setView(scroll)
+        AlertDialog.Builder(this).setTitle("ثبت وظیفه جدید").setView(scroll)
             .setPositiveButton("ذخیره",null).setNegativeButton("انصراف",null).create().also { dialog ->
                 dialog.setOnShowListener {
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -138,7 +217,7 @@ class MainActivity : Activity() {
                         val selected=checks.filter { it.second.isChecked }.map { it.first }
                         if(selected.isEmpty()) { toast("حداقل یک مسئول انتخاب کن"); return@setOnClickListener }
                         db.addTask(title.text.toString(),desc.text.toString(),letter.text.toString(),start.text.toString(),deadline.text.toString(),status.selectedItem.toString(),selected)
-                        dialog.dismiss(); refresh()
+                        dialog.dismiss(); refresh(search.text.toString())
                     }
                 }
                 dialog.show()
@@ -149,11 +228,15 @@ class MainActivity : Activity() {
         val message="عنوان: ${t.title}\nتوضیحات: ${t.description}\nشماره نامه: ${t.letterNo}\nتاریخ شروع: ${t.startDate}\nمهلت پاسخ: ${t.deadline}\nوضعیت: ${t.status}\nمسئولان: ${t.people}\n\nمراحل:\n"+if(stageTexts.isEmpty()) "هنوز مرحله‌ای ثبت نشده" else stageTexts.joinToString("\n\n")
         AlertDialog.Builder(this).setTitle("جزئیات وظیفه").setMessage(message)
             .setPositiveButton("افزودن مرحله") { _,_ -> addStageDialog(t) }
+            .setNeutralButton(if(t.status=="انجام‌شده") "بازگشت به جاری" else "علامت‌گذاری انجام‌شده") { _,_ ->
+                db.writableDatabase.execSQL("UPDATE tasks SET status=? WHERE id=?", arrayOf(if(t.status=="انجام‌شده") "در حال انجام" else "انجام‌شده",t.id))
+                refresh(search.text.toString())
+            }
             .setNegativeButton("بستن",null).show()
     }
     private fun addStageDialog(t:TaskItem) {
-        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(20,0,20,0) }
-        val desc=field("شرح مرحله"); val letter=field("شماره نامه"); val date=field("تاریخ مرحله (مثلاً 1405/10/08)")
+        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),0,dp(18),0) }
+        val desc=field("شرح مرحله"); val letter=field("شماره نامه"); val date=dateTimeField("انتخاب تاریخ و ساعت مرحله")
         val status=Spinner(this).apply { adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,statuses.toList()) }
         box.addView(desc); box.addView(letter); box.addView(date); box.addView(status)
         AlertDialog.Builder(this).setTitle("افزودن مرحله").setView(box)
