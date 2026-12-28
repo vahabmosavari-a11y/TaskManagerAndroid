@@ -64,6 +64,16 @@ class Db(context: android.content.Context) : SQLiteOpenHelper(context, "tasks.db
         }
         return out
     }
+    fun deleteTask(taskId:Long) {
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("stages","task_id=?",arrayOf(taskId.toString()))
+            db.delete("assignments","task_id=?",arrayOf(taskId.toString()))
+            db.delete("tasks","id=?",arrayOf(taskId.toString()))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
     fun addStage(taskId:Long, desc:String, letter:String, date:String, status:String) {
         writableDatabase.insert("stages",null,ContentValues().apply {
             put("task_id",taskId); put("description",desc); put("letter_no",letter); put("stage_date",date); put("status",status)
@@ -228,11 +238,22 @@ class MainActivity : Activity() {
         val message="عنوان: ${t.title}\nتوضیحات: ${t.description}\nشماره نامه: ${t.letterNo}\nتاریخ شروع: ${t.startDate}\nمهلت پاسخ: ${t.deadline}\nوضعیت: ${t.status}\nمسئولان: ${t.people}\n\nمراحل:\n"+if(stageTexts.isEmpty()) "هنوز مرحله‌ای ثبت نشده" else stageTexts.joinToString("\n\n")
         AlertDialog.Builder(this).setTitle("جزئیات وظیفه").setMessage(message)
             .setPositiveButton("افزودن مرحله") { _,_ -> addStageDialog(t) }
-            .setNeutralButton(if(t.status=="انجام‌شده") "بازگشت به جاری" else "علامت‌گذاری انجام‌شده") { _,_ ->
+            .setNeutralButton("حذف وظیفه") { _,_ ->
+                AlertDialog.Builder(this)
+                    .setTitle("تأیید حذف وظیفه")
+                    .setMessage("آیا مطمئن هستی که می‌خواهی «${t.title}» را حذف کنی؟ تمام مراحل و ارتباط مسئولان این وظیفه نیز حذف می‌شوند. این کار قابل بازگشت نیست.")
+                    .setPositiveButton("بله، حذف شود") { _,_ ->
+                        db.deleteTask(t.id)
+                        refresh(search.text.toString())
+                        toast("وظیفه حذف شد")
+                    }
+                    .setNegativeButton("انصراف",null)
+                    .show()
+            }
+            .setNegativeButton(if(t.status=="انجام‌شده") "بازگشت به جاری" else "علامت‌گذاری انجام‌شده") { _,_ ->
                 db.writableDatabase.execSQL("UPDATE tasks SET status=? WHERE id=?", arrayOf(if(t.status=="انجام‌شده") "در حال انجام" else "انجام‌شده",t.id))
                 refresh(search.text.toString())
-            }
-            .setNegativeButton("بستن",null).show()
+            }.show()
     }
     private fun addStageDialog(t:TaskItem) {
         val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),0,dp(18),0) }
