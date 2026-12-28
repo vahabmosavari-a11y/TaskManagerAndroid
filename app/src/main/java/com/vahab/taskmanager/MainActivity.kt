@@ -81,7 +81,7 @@ class MainActivity : Activity() {
         buttons.addView(Button(this).apply { text="افزودن فرد"; setOnClickListener { addPersonDialog() } }, LinearLayout.LayoutParams(0,-2,1f))
         buttons.addView(Button(this).apply { text="وظیفه جدید"; setOnClickListener { addTaskDialog() } }, LinearLayout.LayoutParams(0,-2,1f))
         root.addView(buttons)
-        search=EditText(this).apply { hint="جستجو: نام فرد، عنوان یا شماره نامه"; singleLine=true }
+        search=EditText(this).apply { hint="جستجو: نام فرد، عنوان یا شماره نامه"; isSingleLine = true }
         root.addView(search)
         val sc=ScrollView(this)
         list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
