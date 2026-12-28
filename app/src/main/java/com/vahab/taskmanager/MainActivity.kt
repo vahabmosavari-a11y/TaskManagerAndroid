@@ -207,15 +207,45 @@ class MainActivity : Activity() {
         setCompoundDrawablesWithIntrinsicBounds(0,0,android.R.drawable.ic_menu_my_calendar,0)
         setOnClickListener { chooseDateTime(this) }
     }
+    private val jalaliMonths = arrayOf("فروردین","اردیبهشت","خرداد","تیر","مرداد","شهریور","مهر","آبان","آذر","دی","بهمن","اسفند")
+    private fun gregorianToJalali(gy:Int, gm:Int, gd:Int): IntArray {
+        val gdm = intArrayOf(0,31,59,90,120,151,181,212,243,273,304,334)
+        val gy2 = if(gm > 2) gy + 1 else gy
+        var days = 355666 + 365*gy + (gy2+3)/4 - (gy2+99)/100 + (gy2+399)/400 + gd + gdm[gm-1]
+        var jy = -1595 + 33*(days/12053)
+        days %= 12053
+        jy += 4*(days/1461)
+        days %= 1461
+        if(days > 365) { jy += (days-1)/365; days = (days-1)%365 }
+        val jm = if(days < 186) 1 + days/31 else 7 + (days-186)/30
+        val jd = 1 + if(days < 186) days%31 else (days-186)%30
+        return intArrayOf(jy,jm,jd)
+    }
+    private fun isJalaliLeap(year:Int) = year % 33 in setOf(1,5,9,13,17,22,26,30)
     private fun chooseDateTime(target:EditText) {
-        val c=Calendar.getInstance()
-        DatePickerDialog(this,{ _,year,month,day ->
-            c.set(year,month,day)
-            TimePickerDialog(this,{ _,hour,minute ->
-                c.set(Calendar.HOUR_OF_DAY,hour); c.set(Calendar.MINUTE,minute)
-                target.setText(SimpleDateFormat("yyyy/MM/dd  HH:mm",Locale.getDefault()).format(c.time))
-            },c.get(Calendar.HOUR_OF_DAY),c.get(Calendar.MINUTE),true).show()
-        },c.get(Calendar.YEAR),c.get(Calendar.MONTH),c.get(Calendar.DAY_OF_MONTH)).show()
+        val now = Calendar.getInstance()
+        val j = gregorianToJalali(now.get(Calendar.YEAR),now.get(Calendar.MONTH)+1,now.get(Calendar.DAY_OF_MONTH))
+        val current = target.text.toString().substringBefore(" ").split("/")
+        val year = current.getOrNull(0)?.toIntOrNull() ?: j[0]
+        val month = current.getOrNull(1)?.toIntOrNull() ?: j[1]
+        val day = current.getOrNull(2)?.toIntOrNull() ?: j[2]
+        val wrap = LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER; setPadding(dp(12),dp(12),dp(12),dp(8)) }
+        val y = NumberPicker(this).apply { minValue=1300; maxValue=1500; value=year.coerceIn(1300,1500); wrapSelectorWheel=false }
+        val m = NumberPicker(this).apply { minValue=1; maxValue=12; value=month.coerceIn(1,12); displayedValues=jalaliMonths; wrapSelectorWheel=true }
+        fun dayLimit(mm:Int, yy:Int) = when(mm) { in 1..6 -> 31; in 7..11 -> 30; else -> if(isJalaliLeap(yy)) 30 else 29 }
+        val d = NumberPicker(this).apply { minValue=1; maxValue=dayLimit(m.value,y.value); value=day.coerceIn(1,maxValue); wrapSelectorWheel=true }
+        y.setOnValueChangedListener { _,_,v -> d.maxValue=dayLimit(m.value,v); if(d.value>d.maxValue) d.value=d.maxValue }
+        m.setOnValueChangedListener { _,_,v -> d.maxValue=dayLimit(v,y.value); if(d.value>d.maxValue) d.value=d.maxValue }
+        wrap.addView(d,LinearLayout.LayoutParams(0,dp(150),1f))
+        wrap.addView(m,LinearLayout.LayoutParams(0,dp(150),1.25f))
+        wrap.addView(y,LinearLayout.LayoutParams(0,dp(150),1f))
+        AlertDialog.Builder(this).setTitle("انتخاب تاریخ شمسی").setView(wrap)
+            .setPositiveButton("تأیید") { _,_ ->
+                val date = String.format(Locale.US,"%04d/%02d/%02d",y.value,m.value,d.value)
+                TimePickerDialog(this,{ _,hour,minute ->
+                    target.setText(String.format(Locale.US,"%s  %02d:%02d",date,hour,minute))
+                },now.get(Calendar.HOUR_OF_DAY),now.get(Calendar.MINUTE),true).show()
+            }.setNegativeButton("انصراف",null).show()
     }
     private fun addPersonDialog() {
         val input=field("نام و نام خانوادگی")
