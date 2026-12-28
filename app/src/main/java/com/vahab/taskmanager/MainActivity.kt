@@ -144,8 +144,8 @@ class MainActivity : Activity() {
         header.addView(text("پیگیری مکاتبات و مسئولیت‌ها",13f,Color.rgb(215,232,239)).apply { setPadding(0,dp(5),0,0) })
         root.addView(header,LinearLayout.LayoutParams(-1,-2))
         val actions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; setPadding(0,dp(12),0,dp(8)) }
-        val addPerson=Button(this).apply { text="＋ افزودن فرد"; setTextColor(navy); background=bg(Color.WHITE,dp(14).toFloat(),Color.rgb(225,232,240)); setOnClickListener { addPersonDialog() } }
-        val addTask=Button(this).apply { text="＋ وظیفه جدید"; setTextColor(Color.WHITE); background=bg(accent,dp(14).toFloat()); setOnClickListener { addTaskDialog() } }
+        val addPerson=Button(this).apply { text="＋ افزودن فرد"; isAllCaps=false; textSize=14f; elevation=0f; setTextColor(navy); background=bg(Color.WHITE,dp(14).toFloat(),Color.rgb(225,232,240)); setOnClickListener { addPersonDialog() } }
+        val addTask=Button(this).apply { text="＋ وظیفه جدید"; isAllCaps=false; textSize=14f; elevation=0f; setTextColor(Color.WHITE); background=bg(accent,dp(14).toFloat()); setOnClickListener { addTaskDialog() } }
         actions.addView(addPerson,LinearLayout.LayoutParams(0,dp(48),1f).apply { marginEnd=dp(6) })
         actions.addView(addTask,LinearLayout.LayoutParams(0,dp(48),1f).apply { marginStart=dp(6) })
         root.addView(actions)
@@ -242,7 +242,7 @@ class MainActivity : Activity() {
             val card=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(14),dp(16),dp(14)); background=bg(Color.WHITE,dp(18).toFloat(),Color.rgb(231,236,243)); elevation=dp(2).toFloat() }
             val top=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
             top.addView(text(t.title,17f,navy,true),LinearLayout.LayoutParams(0,-2,1f))
-            val chip=text(t.status,11f,if(t.status=="انجام‌شده") Color.rgb(35,125,83) else accent,true).apply { setPadding(dp(9),dp(5),dp(9),dp(5)); background=bg(if(t.status=="انجام‌شده") Color.rgb(225,244,234) else Color.rgb(225,243,245),dp(20).toFloat()) }
+            val statusColor=when(t.status) { "انجام‌شده"->Color.rgb(35,125,83); "متوقف‌شده"->Color.rgb(177,70,70); "در انتظار پاسخ"->Color.rgb(177,119,35); "جدید"->Color.rgb(66,104,166); else->accent }; val statusBg=when(t.status) { "انجام‌شده"->Color.rgb(225,244,234); "متوقف‌شده"->Color.rgb(252,232,232); "در انتظار پاسخ"->Color.rgb(250,241,222); "جدید"->Color.rgb(231,239,251); else->Color.rgb(225,243,245) }; val chip=text(t.status,11f,statusColor,true).apply { setPadding(dp(9),dp(5),dp(9),dp(5)); background=bg(statusBg,dp(20).toFloat()) }
             top.addView(chip)
             card.addView(top)
             card.addView(text("مسئول: ${t.people}",13f,Color.rgb(89,105,124)).apply { setPadding(0,dp(10),0,dp(4)) })
@@ -253,9 +253,9 @@ class MainActivity : Activity() {
             list.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(10) })
         }
     }
-    private fun field(hintText:String): EditText = EditText(this).apply { hint=hintText; textSize=14f }
+    private fun field(hintText:String): EditText = EditText(this).apply { hint=hintText; textSize=14f; setPadding(dp(12),dp(4),dp(12),dp(4)); minHeight=dp(48); background=bg(Color.rgb(247,249,252),dp(12).toFloat(),Color.rgb(225,232,240)) }
     private fun dateTimeField(label:String): EditText = EditText(this).apply {
-        hint=label; isFocusable=false; isClickable=true; textSize=14f
+        hint=label; isFocusable=false; isClickable=true; textSize=14f; setPadding(dp(12),dp(4),dp(12),dp(4)); minHeight=dp(48); background=bg(Color.rgb(247,249,252),dp(12).toFloat(),Color.rgb(225,232,240))
         setCompoundDrawablesWithIntrinsicBounds(0,0,android.R.drawable.ic_menu_my_calendar,0)
         setOnClickListener { chooseDateTime(this) }
     }
