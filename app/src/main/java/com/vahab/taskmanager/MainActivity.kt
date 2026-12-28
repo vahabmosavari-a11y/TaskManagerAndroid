@@ -74,6 +74,26 @@ class Db(context: android.content.Context) : SQLiteOpenHelper(context, "tasks.db
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
+    fun assignedPeople(taskId:Long): Set<Long> {
+        val out=mutableSetOf<Long>()
+        readableDatabase.rawQuery("SELECT person_id FROM assignments WHERE task_id=?", arrayOf(taskId.toString())).use { c ->
+            while(c.moveToNext()) out.add(c.getLong(0))
+        }
+        return out
+    }
+    fun updateTask(taskId:Long, title:String, desc:String, letter:String, start:String, deadline:String, status:String, ids:List<Long>) {
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            db.update("tasks",ContentValues().apply {
+                put("title",title); put("description",desc); put("letter_no",letter)
+                put("start_date",start); put("deadline",deadline); put("status",status)
+            },"id=?",arrayOf(taskId.toString()))
+            db.delete("assignments","task_id=?",arrayOf(taskId.toString()))
+            ids.forEach { pid -> db.insert("assignments",null,ContentValues().apply { put("task_id",taskId); put("person_id",pid) }) }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
     fun addStage(taskId:Long, desc:String, letter:String, date:String, status:String) {
         writableDatabase.insert("stages",null,ContentValues().apply {
             put("task_id",taskId); put("description",desc); put("letter_no",letter); put("stage_date",date); put("status",status)
@@ -236,24 +256,73 @@ class MainActivity : Activity() {
     private fun taskDetails(t:TaskItem) {
         val stageTexts=db.stages(t.id)
         val message="عنوان: ${t.title}\nتوضیحات: ${t.description}\nشماره نامه: ${t.letterNo}\nتاریخ شروع: ${t.startDate}\nمهلت پاسخ: ${t.deadline}\nوضعیت: ${t.status}\nمسئولان: ${t.people}\n\nمراحل:\n"+if(stageTexts.isEmpty()) "هنوز مرحله‌ای ثبت نشده" else stageTexts.joinToString("\n\n")
-        AlertDialog.Builder(this).setTitle("جزئیات وظیفه").setMessage(message)
-            .setPositiveButton("افزودن مرحله") { _,_ -> addStageDialog(t) }
-            .setNeutralButton("حذف وظیفه") { _,_ ->
-                AlertDialog.Builder(this)
-                    .setTitle("تأیید حذف وظیفه")
-                    .setMessage("آیا مطمئن هستی که می‌خواهی «${t.title}» را حذف کنی؟ تمام مراحل و ارتباط مسئولان این وظیفه نیز حذف می‌شوند. این کار قابل بازگشت نیست.")
-                    .setPositiveButton("بله، حذف شود") { _,_ ->
-                        db.deleteTask(t.id)
-                        refresh(search.text.toString())
-                        toast("وظیفه حذف شد")
-                    }
-                    .setNegativeButton("انصراف",null)
-                    .show()
+        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(20),dp(8),dp(20),dp(4)) }
+        box.addView(TextView(this).apply { text=message; textSize=15f; setTextColor(navy) })
+        val dialog=AlertDialog.Builder(this).setTitle("جزئیات وظیفه").setView(ScrollView(this).apply { addView(box) }).create()
+        dialog.setButton(AlertDialog.BUTTON_POSITIVE,"ویرایش") { _,_ -> editTaskDialog(t) }
+        dialog.setButton(AlertDialog.BUTTON_NEUTRAL,"افزودن مرحله") { _,_ -> addStageDialog(t) }
+        dialog.setButton(AlertDialog.BUTTON_NEGATIVE,"بستن",null)
+        dialog.setOnShowListener {
+            val actions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER; setPadding(dp(12),0,dp(12),dp(8)) }
+            val statusButton=Button(this).apply {
+                text=if(t.status=="انجام‌شده") "بازگشت به جاری" else "اتمام وظیفه"
+                setOnClickListener {
+                    db.writableDatabase.execSQL("UPDATE tasks SET status=? WHERE id=?", arrayOf(if(t.status=="انجام‌شده") "در حال انجام" else "انجام‌شده",t.id))
+                    dialog.dismiss(); refresh(search.text.toString())
+                }
             }
-            .setNegativeButton(if(t.status=="انجام‌شده") "بازگشت به جاری" else "علامت‌گذاری انجام‌شده") { _,_ ->
-                db.writableDatabase.execSQL("UPDATE tasks SET status=? WHERE id=?", arrayOf(if(t.status=="انجام‌شده") "در حال انجام" else "انجام‌شده",t.id))
-                refresh(search.text.toString())
-            }.show()
+            val deleteButton=Button(this).apply {
+                text="حذف وظیفه"; setTextColor(Color.rgb(180,45,55))
+                setOnClickListener {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("تأیید حذف وظیفه")
+                        .setMessage("آیا مطمئن هستی که می‌خواهی «${t.title}» را حذف کنی؟ تمام مراحل و ارتباط مسئولان این وظیفه نیز حذف می‌شوند. این کار قابل بازگشت نیست.")
+                        .setPositiveButton("بله، حذف شود") { _,_ ->
+                            db.deleteTask(t.id); dialog.dismiss(); refresh(search.text.toString()); toast("وظیفه حذف شد")
+                        }
+                        .setNegativeButton("انصراف",null).show()
+                }
+            }
+            actions.addView(statusButton,LinearLayout.LayoutParams(0,-2,1f))
+            actions.addView(deleteButton,LinearLayout.LayoutParams(0,-2,1f))
+            box.addView(actions)
+        }
+        dialog.show()
+    }
+    private fun editTaskDialog(t:TaskItem) {
+        val people=db.people()
+        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),0,dp(18),0) }
+        val title=field("عنوان وظیفه *").apply { setText(t.title) }
+        val desc=field("توضیحات").apply { setText(t.description) }
+        val letter=field("شماره نامه").apply { setText(t.letterNo) }
+        val start=dateTimeField("انتخاب تاریخ و ساعت شروع").apply { setText(t.startDate) }
+        val deadline=dateTimeField("انتخاب مهلت نهایی پاسخ").apply { setText(t.deadline) }
+        val status=Spinner(this).apply {
+            adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,statuses.toList())
+            setSelection(statuses.indexOf(t.status).coerceAtLeast(0))
+        }
+        listOf(title,desc,letter,start,deadline).forEach { box.addView(it) }
+        box.addView(text("وضعیت",13f,navy,true)); box.addView(status)
+        val assigned=db.assignedPeople(t.id)
+        val checks=mutableListOf<Pair<Long,CheckBox>>()
+        box.addView(text("مسئولان وظیفه",13f,navy,true).apply { setPadding(0,dp(12),0,0) })
+        people.forEach { p ->
+            val cb=CheckBox(this).apply { text=p.name; isChecked=assigned.contains(p.id) }
+            checks.add(p.id to cb); box.addView(cb)
+        }
+        val scroll=ScrollView(this).apply { addView(box) }
+        val dialog=AlertDialog.Builder(this).setTitle("ویرایش وظیفه").setView(scroll)
+            .setPositiveButton("ذخیره تغییرات",null).setNegativeButton("انصراف",null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if(title.text.toString().isBlank()) { toast("عنوان وظیفه الزامی است"); return@setOnClickListener }
+                val selected=checks.filter { it.second.isChecked }.map { it.first }
+                if(selected.isEmpty()) { toast("حداقل یک مسئول انتخاب کن"); return@setOnClickListener }
+                db.updateTask(t.id,title.text.toString(),desc.text.toString(),letter.text.toString(),start.text.toString(),deadline.text.toString(),status.selectedItem.toString(),selected)
+                dialog.dismiss(); refresh(search.text.toString()); toast("تغییرات ذخیره شد")
+            }
+        }
+        dialog.show()
     }
     private fun addStageDialog(t:TaskItem) {
         val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),0,dp(18),0) }
