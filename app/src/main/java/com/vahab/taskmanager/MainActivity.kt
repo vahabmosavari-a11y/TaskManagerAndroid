@@ -261,7 +261,7 @@ class MainActivity : Activity() {
         val dialog=AlertDialog.Builder(this).setTitle("جزئیات وظیفه").setView(ScrollView(this).apply { addView(box) }).create()
         dialog.setButton(AlertDialog.BUTTON_POSITIVE,"ویرایش") { _,_ -> editTaskDialog(t) }
         dialog.setButton(AlertDialog.BUTTON_NEUTRAL,"افزودن مرحله") { _,_ -> addStageDialog(t) }
-        dialog.setButton(AlertDialog.BUTTON_NEGATIVE,"بستن",null)
+        dialog.setButton(AlertDialog.BUTTON_NEGATIVE,"بستن",android.content.DialogInterface.OnClickListener { _, _ -> })
         dialog.setOnShowListener {
             val actions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER; setPadding(dp(12),0,dp(12),dp(8)) }
             val statusButton=Button(this).apply {
