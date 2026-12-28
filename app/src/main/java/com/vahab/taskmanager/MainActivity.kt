@@ -22,6 +22,7 @@ import java.util.Locale
 
 data class Person(val id: Long, val name: String)
 data class TaskItem(val id: Long, val title: String, val description: String, val letterNo: String, val startDate: String, val deadline: String, val status: String, val people: String)
+data class StageItem(val id: Long, val description: String, val letterNo: String, val date: String, val status: String)
 
 class Db(context: android.content.Context) : SQLiteOpenHelper(context, "tasks.db", null, 1) {
     override fun onCreate(db: SQLiteDatabase) {
@@ -57,13 +58,17 @@ class Db(context: android.content.Context) : SQLiteOpenHelper(context, "tasks.db
         }
         return out
     }
-    fun stages(taskId:Long): List<String> {
-        val out=mutableListOf<String>()
-        readableDatabase.rawQuery("SELECT description,letter_no,stage_date,status FROM stages WHERE task_id=? ORDER BY id", arrayOf(taskId.toString())).use { c ->
-            while(c.moveToNext()) out.add("شرح: ${c.getString(0)}\nشماره نامه: ${c.getString(1)}\nتاریخ و ساعت: ${c.getString(2)}\nوضعیت: ${c.getString(3)}")
+    fun stages(taskId:Long): List<StageItem> {
+        val out=mutableListOf<StageItem>()
+        readableDatabase.rawQuery("SELECT id,description,letter_no,stage_date,status FROM stages WHERE task_id=? ORDER BY id", arrayOf(taskId.toString())).use { c ->
+            while(c.moveToNext()) out.add(StageItem(c.getLong(0),c.getString(1) ?: "",c.getString(2) ?: "",c.getString(3) ?: "",c.getString(4) ?: ""))
         }
         return out
     }
+    fun updateStage(stageId:Long, desc:String, letter:String, date:String, status:String) {
+        writableDatabase.update("stages",ContentValues().apply { put("description",desc); put("letter_no",letter); put("stage_date",date); put("status",status) },"id=?",arrayOf(stageId.toString()))
+    }
+    fun deleteStage(stageId:Long) { writableDatabase.delete("stages","id=?",arrayOf(stageId.toString())) }
     fun deleteTask(taskId:Long) {
         val db=writableDatabase
         db.beginTransaction()
@@ -156,7 +161,7 @@ class MainActivity : Activity() {
         filterRow.addView(detailFilter,LinearLayout.LayoutParams(0,dp(46),1f).apply { marginStart=dp(7) })
         root.addView(filterRow,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(6) })
         val sortRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
-        sortType=Spinner(this).apply { adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,listOf("مرتب‌سازی: مهلت پاسخ","مرتب‌سازی: عنوان","مرتب‌سازی: نام فرد")) }
+        sortType=Spinner(this).apply { adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,listOf("مرتب‌سازی: مهلت پاسخ","مرتب‌سازی: عنوان","مرتب‌سازی: نام فرد","مرتب‌سازی: وضعیت")) }
         sortDirection=Button(this).apply { text="صعودی ↑"; textSize=12f; setOnClickListener { ascending=!ascending; text=if(ascending) "صعودی ↑" else "نزولی ↓"; refresh(search.text.toString()) } }
         sortRow.addView(sortType,LinearLayout.LayoutParams(0,dp(44),1f))
         sortRow.addView(sortDirection,LinearLayout.LayoutParams(dp(105),dp(44)))
@@ -219,6 +224,11 @@ class MainActivity : Activity() {
         items=when(if(::sortType.isInitialized) sortType.selectedItemPosition else 0) {
             1 -> if(ascending) items.sortedBy { it.title.lowercase(Locale.ROOT) } else items.sortedByDescending { it.title.lowercase(Locale.ROOT) }
             2 -> if(ascending) items.sortedBy { it.people.lowercase(Locale.ROOT) } else items.sortedByDescending { it.people.lowercase(Locale.ROOT) }
+            3 -> {
+                val order=listOf("جدید","در حال انجام","در انتظار پاسخ","متوقف‌شده","انجام‌شده")
+                if(ascending) items.sortedBy { order.indexOf(it.status).let { n -> if(n<0) Int.MAX_VALUE else n } }
+                else items.sortedByDescending { order.indexOf(it.status).let { n -> if(n<0) Int.MIN_VALUE else n } }
+            }
             else -> if(ascending) items.sortedBy { it.deadline.ifBlank { "9999/99/99" } } else items.sortedByDescending { it.deadline.ifBlank { "" } }
         }
         countLabel.text="نمایش ${items.size} وظیفه"
@@ -326,13 +336,16 @@ class MainActivity : Activity() {
             }
     }
     private fun taskDetails(t:TaskItem) {
-        val stageTexts=db.stages(t.id)
-        val message="عنوان: ${t.title}\nتوضیحات: ${t.description}\nشماره نامه: ${t.letterNo}\nتاریخ شروع: ${t.startDate}\nمهلت پاسخ: ${t.deadline}\nوضعیت: ${t.status}\nمسئولان: ${t.people}\n\nمراحل:\n"+if(stageTexts.isEmpty()) "هنوز مرحله‌ای ثبت نشده" else stageTexts.joinToString("\n\n")
+        val stageItems=db.stages(t.id)
+        val stageTexts=if(stageItems.isEmpty()) "هنوز مرحله‌ای ثبت نشده" else stageItems.mapIndexed { index, stage ->
+            "${index+1}. ${stage.description}\nشماره نامه: ${stage.letterNo}\nتاریخ و ساعت: ${stage.date}\nوضعیت: ${stage.status}"
+        }.joinToString("\n\n")
+        val message="عنوان: ${t.title}\nتوضیحات: ${t.description}\nشماره نامه: ${t.letterNo}\nتاریخ شروع: ${t.startDate}\nمهلت پاسخ: ${t.deadline}\nوضعیت: ${t.status}\nمسئولان: ${t.people}\n\nمراحل:\n"+stageTexts
         val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(20),dp(8),dp(20),dp(4)) }
         box.addView(TextView(this).apply { text=message; textSize=15f; setTextColor(navy) })
         val dialog=AlertDialog.Builder(this).setTitle("جزئیات وظیفه").setView(ScrollView(this).apply { addView(box) }).create()
         dialog.setButton(AlertDialog.BUTTON_POSITIVE,"ویرایش") { _,_ -> editTaskDialog(t) }
-        dialog.setButton(AlertDialog.BUTTON_NEUTRAL,"افزودن مرحله") { _,_ -> addStageDialog(t) }
+        dialog.setButton(AlertDialog.BUTTON_NEUTRAL,"مدیریت مراحل") { _,_ -> manageStagesDialog(t) }
         dialog.setButton(AlertDialog.BUTTON_NEGATIVE,"بستن",android.content.DialogInterface.OnClickListener { _, _ -> })
         dialog.setOnShowListener {
             val actions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER; setPadding(dp(12),0,dp(12),dp(8)) }
@@ -394,6 +407,37 @@ class MainActivity : Activity() {
                 dialog.dismiss(); refresh(search.text.toString()); toast("تغییرات ذخیره شد")
             }
         }
+        dialog.show()
+    }
+    private fun manageStagesDialog(t:TaskItem) {
+        val stages=db.stages(t.id)
+        val labels=stages.mapIndexed { i, stage -> "${i+1}. ${stage.description} • ${stage.status}" }.toTypedArray()
+        val b=AlertDialog.Builder(this).setTitle("مدیریت مراحل")
+        if(stages.isEmpty()) b.setMessage("هنوز مرحله‌ای ثبت نشده است.")
+        else b.setItems(labels) { _,which -> stageActionsDialog(t,stages[which]) }
+        b.setPositiveButton("＋ افزودن مرحله") { _,_ -> addStageDialog(t) }.setNegativeButton("بستن",null).show()
+    }
+    private fun stageActionsDialog(t:TaskItem, stage:StageItem) {
+        AlertDialog.Builder(this).setTitle("مرحله").setItems(arrayOf("ویرایش مرحله","حذف مرحله")) { _,which ->
+            if(which==0) editStageDialog(t,stage) else AlertDialog.Builder(this).setTitle("حذف مرحله")
+                .setMessage("آیا از حذف این مرحله مطمئن هستی؟").setPositiveButton("حذف") { _,_ ->
+                    db.deleteStage(stage.id); taskDetails(t); toast("مرحله حذف شد")
+                }.setNegativeButton("انصراف",null).show()
+        }.setNegativeButton("انصراف",null).show()
+    }
+    private fun editStageDialog(t:TaskItem, stage:StageItem) {
+        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),0,dp(18),0) }
+        val desc=field("شرح مرحله").apply { setText(stage.description) }
+        val letter=field("شماره نامه").apply { setText(stage.letterNo) }
+        val date=dateTimeField("انتخاب تاریخ و ساعت مرحله").apply { setText(stage.date) }
+        val status=Spinner(this).apply { adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,statuses.toList()); setSelection(statuses.indexOf(stage.status).coerceAtLeast(0)) }
+        box.addView(desc); box.addView(letter); box.addView(date); box.addView(text("وضعیت مرحله",13f,navy,true)); box.addView(status)
+        val dialog=AlertDialog.Builder(this).setTitle("ویرایش مرحله").setView(box).setPositiveButton("ذخیره تغییرات",null).setNegativeButton("انصراف",null).create()
+        dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if(desc.text.toString().isBlank()) { toast("شرح مرحله را وارد کن"); return@setOnClickListener }
+            db.updateStage(stage.id,desc.text.toString(),letter.text.toString(),date.text.toString(),status.selectedItem.toString())
+            dialog.dismiss(); taskDetails(t); toast("مرحله ویرایش شد")
+        } }
         dialog.show()
     }
     private fun addStageDialog(t:TaskItem) {
