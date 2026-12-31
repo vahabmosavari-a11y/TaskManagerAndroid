@@ -9,6 +9,8 @@ import android.content.Intent
 import android.net.Uri
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import java.util.zip.ZipInputStream
+import org.xmlpull.v1.XmlPullParser
 import java.io.OutputStreamWriter
 import android.graphics.Color
 import android.graphics.Typeface
@@ -391,11 +393,80 @@ class MainActivity : Activity() {
     }
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
-        if(requestCode==4101 && resultCode==Activity.RESULT_OK) {
-            val uri=data?.data ?: return
+        if(resultCode!=Activity.RESULT_OK) return
+        val uri=data?.data ?: return
+        if(requestCode==4101) {
             try { writeExcelBackup(uri); toast("فایل پشتیبان Excel ذخیره شد") }
             catch(e:Exception) { toast("خطا در ساخت پشتیبان: ${e.message}") }
+        } else if(requestCode==4102) {
+            AlertDialog.Builder(this).setTitle("بازیابی اطلاعات")
+                .setMessage("اطلاعات فعلی برنامه با اطلاعات فایل جایگزین می‌شود. قبل از ادامه از اطلاعات فعلی پشتیبان بگیر. ادامه می‌دهی؟")
+                .setPositiveButton("بله، بازیابی شود") { _,_ ->
+                    try { restoreExcelBackup(uri); render(); toast("بازیابی اطلاعات انجام شد") }
+                    catch(e:Exception) { toast("خطا در بازیابی: ${e.message}") }
+                }.setNegativeButton("انصراف",null).show()
         }
+    }
+    private fun chooseRestoreFile() {
+        val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }
+        startActivityForResult(intent,4102)
+    }
+    private fun parseSheet(xml:String):List<List<String>> {
+        val parser=android.util.Xml.newPullParser()
+        parser.setInput(xml.reader())
+        val rows=mutableListOf<List<String>>()
+        var row:MutableList<String>?=null
+        var cell=StringBuilder()
+        var inText=false
+        var event=parser.eventType
+        while(event!=XmlPullParser.END_DOCUMENT) {
+            when(event) {
+                XmlPullParser.START_TAG -> when(parser.name) {
+                    "row" -> row=mutableListOf()
+                    "t" -> { cell=StringBuilder(); inText=true }
+                }
+                XmlPullParser.TEXT -> if(inText) cell.append(parser.text)
+                XmlPullParser.END_TAG -> when(parser.name) {
+                    "t" -> inText=false
+                    "c" -> row?.add(cell.toString())
+                    "row" -> { row?.let { rows.add(it) }; row=null }
+                }
+            }
+            event=parser.next()
+        }
+        return rows
+    }
+    private fun restoreExcelBackup(uri:Uri) {
+        val entries=mutableMapOf<String,String>()
+        contentResolver.openInputStream(uri)?.use { input ->
+            ZipInputStream(input).use { zip ->
+                while(true) {
+                    val e=zip.nextEntry ?: break
+                    if(e.name.startsWith("xl/worksheets/sheet") && e.name.endsWith(".xml")) entries[e.name]=zip.readBytes().toString(Charsets.UTF_8)
+                    zip.closeEntry()
+                }
+            }
+        } ?: throw IllegalStateException("فایل قابل خواندن نیست")
+        val p=parseSheet(entries["xl/worksheets/sheet1.xml"] ?: throw IllegalArgumentException("شیت نفرات پیدا نشد"))
+        val t=parseSheet(entries["xl/worksheets/sheet2.xml"] ?: throw IllegalArgumentException("شیت وظایف پیدا نشد"))
+        val a=parseSheet(entries["xl/worksheets/sheet3.xml"] ?: throw IllegalArgumentException("شیت مسئولیت‌ها پیدا نشد"))
+        val st=parseSheet(entries["xl/worksheets/sheet4.xml"] ?: throw IllegalArgumentException("شیت مراحل پیدا نشد"))
+        val dbw=db.writableDatabase
+        dbw.beginTransaction()
+        try {
+            dbw.delete("stages",null,null); dbw.delete("assignments",null,null); dbw.delete("tasks",null,null); dbw.delete("people",null,null)
+            p.drop(1).forEach { r -> if(r.size>=7 && r[0].isNotBlank()) dbw.insertOrThrow("people",null,ContentValues().apply {
+                put("id",r[0].toLong()); put("name",r[1]); put("phone",r[2]); put("national_id",r[3]); put("position",r[4]); put("department",r[5]); put("notes",r[6])
+            }) }
+            t.drop(1).forEach { r -> if(r.size>=7 && r[0].isNotBlank()) dbw.insertOrThrow("tasks",null,ContentValues().apply {
+                put("id",r[0].toLong()); put("title",r[1]); put("description",r[2]); put("letter_no",r[3]); put("start_date",r[4]); put("deadline",r[5]); put("status",r[6])
+            }) }
+            a.drop(1).forEach { r -> if(r.size>=2 && r[0].isNotBlank() && r[1].isNotBlank()) dbw.insert("assignments",null,ContentValues().apply { put("task_id",r[0].toLong()); put("person_id",r[1].toLong()) }) }
+            st.drop(1).forEach { r -> if(r.size>=6 && r[0].isNotBlank()) dbw.insertOrThrow("stages",null,ContentValues().apply {
+                put("id",r[0].toLong()); put("task_id",r[1].toLong()); put("description",r[2]); put("letter_no",r[3]); put("stage_date",r[4]); put("status",r[5])
+            }) }
+            dbw.setTransactionSuccessful()
+        } finally { dbw.endTransaction() }
     }
     private fun xmlEscape(v:String):String = v.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&apos;")
     private fun excelColumn(index:Int):String {
@@ -446,7 +517,7 @@ class MainActivity : Activity() {
     private fun showDrawer() {
         val choices=arrayOf("خانه و وظایف","نفرات","پشتیبان‌گیری Excel","بازیابی از Excel","تنظیمات")
         AlertDialog.Builder(this).setTitle("منوی برنامه").setItems(choices) { _,which ->
-            when(which) { 0->render(); 1->peopleScreen(); 2->createBackupFile(); 3->toast("بازیابی Excel در مرحله بعد فعال می‌شود"); else->toast("تنظیمات در نسخه بعدی") }
+            when(which) { 0->render(); 1->peopleScreen(); 2->createBackupFile(); 3->chooseRestoreFile(); else->toast("تنظیمات در نسخه بعدی") }
         }.show()
     }
     private fun addTaskDialog() {
