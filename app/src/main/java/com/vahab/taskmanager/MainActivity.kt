@@ -20,22 +20,38 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
-data class Person(val id: Long, val name: String)
+data class Person(val id: Long, val name: String, val phone:String="", val nationalId:String="", val position:String="", val department:String="", val notes:String="")
 data class TaskItem(val id: Long, val title: String, val description: String, val letterNo: String, val startDate: String, val deadline: String, val status: String, val people: String)
 data class StageItem(val id: Long, val description: String, val letterNo: String, val date: String, val status: String)
 
-class Db(context: android.content.Context) : SQLiteOpenHelper(context, "tasks.db", null, 1) {
+class Db(context: android.content.Context) : SQLiteOpenHelper(context, "tasks.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE)")
         db.execSQL("CREATE TABLE tasks(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, description TEXT, letter_no TEXT, start_date TEXT, deadline TEXT, status TEXT)")
         db.execSQL("CREATE TABLE assignments(task_id INTEGER, person_id INTEGER, PRIMARY KEY(task_id, person_id))")
         db.execSQL("CREATE TABLE stages(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER, description TEXT, letter_no TEXT, stage_date TEXT, status TEXT)")
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
-    fun addPerson(name: String) { writableDatabase.insertOrThrow("people", null, ContentValues().apply { put("name", name.trim()) }) }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if(oldVersion < 2) {
+            db.execSQL("ALTER TABLE people ADD COLUMN phone TEXT DEFAULT ''")
+            db.execSQL("ALTER TABLE people ADD COLUMN national_id TEXT DEFAULT ''")
+            db.execSQL("ALTER TABLE people ADD COLUMN position TEXT DEFAULT ''")
+            db.execSQL("ALTER TABLE people ADD COLUMN department TEXT DEFAULT ''")
+            db.execSQL("ALTER TABLE people ADD COLUMN notes TEXT DEFAULT ''")
+        }
+    }
+    fun addPerson(name:String, phone:String="", nationalId:String="", position:String="", department:String="", notes:String="") {
+        writableDatabase.insertOrThrow("people",null,ContentValues().apply { put("name",name.trim()); put("phone",phone); put("national_id",nationalId); put("position",position); put("department",department); put("notes",notes) })
+    }
+    fun updatePerson(id:Long,name:String,phone:String,nationalId:String,position:String,department:String,notes:String) {
+        writableDatabase.update("people",ContentValues().apply { put("name",name.trim()); put("phone",phone); put("national_id",nationalId); put("position",position); put("department",department); put("notes",notes) },"id=?",arrayOf(id.toString()))
+    }
+    fun deletePerson(id:Long) { writableDatabase.delete("people","id=?",arrayOf(id.toString())) }
     fun people(): List<Person> {
         val out=mutableListOf<Person>()
-        readableDatabase.rawQuery("SELECT id,name FROM people ORDER BY name", null).use { c -> while(c.moveToNext()) out.add(Person(c.getLong(0), c.getString(1))) }
+        readableDatabase.rawQuery("SELECT id,name,phone,national_id,position,department,notes FROM people ORDER BY name",null).use { c ->
+            while(c.moveToNext()) out.add(Person(c.getLong(0),c.getString(1),c.getString(2) ?: "",c.getString(3) ?: "",c.getString(4) ?: "",c.getString(5) ?: "",c.getString(6) ?: ""))
+        }
         return out
     }
     fun addTask(title:String, desc:String, letter:String, start:String, deadline:String, status:String, ids:List<Long>) {
