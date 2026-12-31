@@ -158,6 +158,7 @@ class MainActivity : Activity() {
         }
         header.addView(text("مدیریت وظایف",24f,Color.WHITE,true))
         header.addView(text("پیگیری مکاتبات و مسئولیت‌ها",13f,Color.rgb(215,232,239)).apply { setPadding(0,dp(5),0,0) })
+        header.addView(Button(this).apply { text="☰ منو"; isAllCaps=false; setTextColor(Color.WHITE); background=bg(Color.TRANSPARENT); setOnClickListener { showDrawer() } })
         root.addView(header,LinearLayout.LayoutParams(-1,-2))
         val actions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; setPadding(0,dp(12),0,dp(8)) }
         val addPerson=Button(this).apply { text="＋ افزودن فرد"; isAllCaps=false; textSize=14f; elevation=0f; setTextColor(navy); background=bg(Color.WHITE,dp(14).toFloat(),Color.rgb(225,232,240)); setOnClickListener { addPersonDialog() } }
@@ -196,6 +197,11 @@ class MainActivity : Activity() {
         list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(0,0,0,dp(8)) }
         sc.addView(list)
         root.addView(sc,LinearLayout.LayoutParams(-1,0,1f))
+        val bottom=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
+        bottom.addView(Button(this).apply { text="خانه"; isAllCaps=false; setOnClickListener { render() } },LinearLayout.LayoutParams(0,dp(48),1f))
+        bottom.addView(Button(this).apply { text="وظایف"; isAllCaps=false; setOnClickListener { render() } },LinearLayout.LayoutParams(0,dp(48),1f))
+        bottom.addView(Button(this).apply { text="نفرات"; isAllCaps=false; setOnClickListener { peopleScreen() } },LinearLayout.LayoutParams(0,dp(48),1f))
+        root.addView(bottom)
         setContentView(root)
         search.addTextChangedListener(object:TextWatcher {
             override fun beforeTextChanged(s:CharSequence?, start:Int,count:Int,after:Int) {}
@@ -315,13 +321,67 @@ class MainActivity : Activity() {
                 },now.get(Calendar.HOUR_OF_DAY),now.get(Calendar.MINUTE),true).show()
             }.setNegativeButton("انصراف",null).show()
     }
-    private fun addPersonDialog() {
-        val input=field("نام و نام خانوادگی")
-        AlertDialog.Builder(this).setTitle("افزودن فرد").setView(input)
-            .setPositiveButton("ذخیره") { _,_ ->
-                val name=input.text.toString().trim()
-                if(name.isNotEmpty()) try { db.addPerson(name); refresh(search.text.toString()) } catch (_:Exception) { toast("این فرد قبلاً ثبت شده است") }
-            }.setNegativeButton("انصراف",null).show()
+    private fun addPersonDialog(person:Person?=null) {
+        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(18),0,dp(18),0) }
+        val name=field("نام و نام خانوادگی *").apply { setText(person?.name ?: "") }
+        val phone=field("شماره تلفن").apply { setText(person?.phone ?: "") }
+        val national=field("کد ملی").apply { setText(person?.nationalId ?: ""); inputType=android.text.InputType.TYPE_CLASS_NUMBER }
+        val position=field("سمت / عنوان شغلی").apply { setText(person?.position ?: "") }
+        val department=field("واحد سازمانی / محل خدمت").apply { setText(person?.department ?: "") }
+        val notes=field("توضیحات تکمیلی").apply { setText(person?.notes ?: ""); minLines=2 }
+        listOf(name,phone,national,position,department,notes).forEach { box.addView(it,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(7) }) }
+        val dialog=AlertDialog.Builder(this).setTitle(if(person==null) "افزودن فرد" else "ویرایش پرونده فرد").setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("ذخیره",null).setNegativeButton("انصراف",null).create()
+        dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if(name.text.toString().isBlank()) { toast("نام و نام خانوادگی الزامی است"); return@setOnClickListener }
+            try {
+                if(person==null) db.addPerson(name.text.toString(),phone.text.toString(),national.text.toString(),position.text.toString(),department.text.toString(),notes.text.toString())
+                else db.updatePerson(person.id,name.text.toString(),phone.text.toString(),national.text.toString(),position.text.toString(),department.text.toString(),notes.text.toString())
+                dialog.dismiss()
+                if(::search.isInitialized) refresh(search.text.toString())
+                if(person!=null) peopleScreen()
+            } catch(_:Exception) { toast("این نام قبلاً ثبت شده است") }
+        } }
+        dialog.show()
+    }
+    private fun peopleScreen() {
+        val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(12),dp(16),dp(10)); setBackgroundColor(Color.rgb(244,247,251)) }
+        val header=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL; setPadding(dp(18),dp(16),dp(18),dp(16)); background=bg(navy,dp(20).toFloat()) }
+        header.addView(text("پرونده نفرات",22f,Color.WHITE,true),LinearLayout.LayoutParams(0,-2,1f))
+        header.addView(Button(this).apply { text="☰"; isAllCaps=false; setTextColor(Color.WHITE); background=bg(Color.TRANSPARENT); setOnClickListener { showDrawer() } })
+        root.addView(header)
+        root.addView(Button(this).apply { text="＋ افزودن فرد جدید"; isAllCaps=false; setOnClickListener { addPersonDialog() } },LinearLayout.LayoutParams(-1,dp(48)).apply { topMargin=dp(10); bottomMargin=dp(8) })
+        val scroll=ScrollView(this)
+        val rows=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        db.people().forEach { p ->
+            val card=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(15),dp(13),dp(15),dp(13)); background=bg(Color.WHITE,dp(16).toFloat(),Color.rgb(226,233,241)) }
+            card.addView(text(p.name,17f,navy,true))
+            if(p.position.isNotBlank()) card.addView(text(p.position,13f,accent))
+            if(p.phone.isNotBlank()) card.addView(text("تلفن: ${p.phone}",13f))
+            if(p.nationalId.isNotBlank()) card.addView(text("کد ملی: ${p.nationalId}",13f))
+            if(p.department.isNotBlank()) card.addView(text("واحد: ${p.department}",13f))
+            if(p.notes.isNotBlank()) card.addView(text("توضیحات: ${p.notes}",12f,Color.GRAY))
+            val actions=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.END }
+            actions.addView(Button(this@MainActivity).apply { text="ویرایش پرونده"; isAllCaps=false; setOnClickListener { addPersonDialog(p) } })
+            actions.addView(Button(this@MainActivity).apply { text="حذف"; isAllCaps=false; setTextColor(Color.RED); setOnClickListener {
+                AlertDialog.Builder(this@MainActivity).setTitle("حذف فرد").setMessage("فرد از فهرست حذف شود؟ وظایف قبلی حفظ می‌شوند.")
+                    .setPositiveButton("حذف") { _,_ -> db.deletePerson(p.id); peopleScreen() }.setNegativeButton("انصراف",null).show()
+            } })
+            card.addView(actions); rows.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(9) })
+        }
+        if(db.people().isEmpty()) rows.addView(text("هنوز فردی ثبت نشده است",15f,Color.GRAY).apply { gravity=Gravity.CENTER; setPadding(0,dp(40),0,dp(40)) })
+        scroll.addView(rows); root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        val nav=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
+        nav.addView(Button(this).apply { text="خانه"; isAllCaps=false; setOnClickListener { render() } },LinearLayout.LayoutParams(0,dp(48),1f))
+        nav.addView(Button(this).apply { text="وظایف"; isAllCaps=false; setOnClickListener { render() } },LinearLayout.LayoutParams(0,dp(48),1f))
+        nav.addView(Button(this).apply { text="نفرات"; isAllCaps=false; setOnClickListener { peopleScreen() } },LinearLayout.LayoutParams(0,dp(48),1f))
+        root.addView(nav); setContentView(root)
+    }
+    private fun showDrawer() {
+        val choices=arrayOf("خانه و وظایف","نفرات","پشتیبان‌گیری Excel","بازیابی از Excel","تنظیمات")
+        AlertDialog.Builder(this).setTitle("منوی برنامه").setItems(choices) { _,which ->
+            when(which) { 0->render(); 1->peopleScreen(); 2->toast("پشتیبان‌گیری Excel در مرحله بعد فعال می‌شود"); 3->toast("بازیابی Excel در مرحله بعد فعال می‌شود"); else->toast("تنظیمات در نسخه بعدی") }
+        }.show()
     }
     private fun addTaskDialog() {
         val people=db.people()
