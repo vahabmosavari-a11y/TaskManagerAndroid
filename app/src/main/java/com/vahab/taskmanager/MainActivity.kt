@@ -5,6 +5,11 @@ import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.os.Bundle
+import android.content.Intent
+import android.net.Uri
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import java.io.OutputStreamWriter
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -377,10 +382,71 @@ class MainActivity : Activity() {
         nav.addView(Button(this).apply { text="نفرات"; isAllCaps=false; setOnClickListener { peopleScreen() } },LinearLayout.LayoutParams(0,dp(48),1f))
         root.addView(nav); setContentView(root)
     }
+    private fun createBackupFile() {
+        val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            putExtra(Intent.EXTRA_TITLE,"TaskManager-Backup.xlsx")
+        }
+        startActivityForResult(intent,4101)
+    }
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==4101 && resultCode==Activity.RESULT_OK) {
+            val uri=data?.data ?: return
+            try { writeExcelBackup(uri); toast("فایل پشتیبان Excel ذخیره شد") }
+            catch(e:Exception) { toast("خطا در ساخت پشتیبان: ${e.message}") }
+        }
+    }
+    private fun xmlEscape(v:String):String = v.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&apos;")
+    private fun excelColumn(index:Int):String {
+        var n=index+1; var out=""
+        while(n>0) { val r=(n-1)%26; out=('A'.code+r).toChar()+out; n=(n-1)/26 }
+        return out
+    }
+    private fun sheetXml(rows:List<List<String>>):String {
+        val body=rows.mapIndexed { ri,row ->
+            val cells=row.mapIndexed { ci,value ->
+                val ref=excelColumn(ci)+(ri+1)
+                "<c r=\"$ref\" t=\"inlineStr\"><is><t xml:space=\"preserve\">${xmlEscape(value)}</t></is></c>"
+            }.joinToString("")
+            "<row r=\"${ri+1}\">$cells</row>"
+        }.joinToString("")
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>$body</sheetData></worksheet>"
+    }
+    private fun writeExcelBackup(uri:Uri) {
+        val peopleRows= mutableListOf(listOf("شناسه","نام و نام خانوادگی","شماره تلفن","کد ملی","سمت","واحد سازمانی","توضیحات"))
+        db.readableDatabase.rawQuery("SELECT id,name,phone,national_id,position,department,notes FROM people ORDER BY id",null).use { c ->
+            while(c.moveToNext()) peopleRows.add((0 until 7).map { i -> c.getString(i) ?: "" })
+        }
+        val taskRows= mutableListOf(listOf("شناسه وظیفه","عنوان","توضیحات","شماره نامه","تاریخ شروع","مهلت پاسخ","وضعیت"))
+        db.readableDatabase.rawQuery("SELECT id,title,description,letter_no,start_date,deadline,status FROM tasks ORDER BY id",null).use { c ->
+            while(c.moveToNext()) taskRows.add((0 until 7).map { i -> c.getString(i) ?: "" })
+        }
+        val assignmentRows= mutableListOf(listOf("شناسه وظیفه","شناسه فرد","نام فرد"))
+        db.readableDatabase.rawQuery("SELECT a.task_id,a.person_id,p.name FROM assignments a LEFT JOIN people p ON p.id=a.person_id ORDER BY a.task_id,a.person_id",null).use { c ->
+            while(c.moveToNext()) assignmentRows.add((0..2).map { i -> c.getString(i) ?: "" })
+        }
+        val stageRows= mutableListOf(listOf("شناسه مرحله","شناسه وظیفه","شرح مرحله","شماره نامه","تاریخ و ساعت","وضعیت"))
+        db.readableDatabase.rawQuery("SELECT id,task_id,description,letter_no,stage_date,status FROM stages ORDER BY task_id,id",null).use { c ->
+            while(c.moveToNext()) stageRows.add((0..5).map { i -> c.getString(i) ?: "" })
+        }
+        val sheets=listOf("نفرات","وظایف","مسئولیت‌ها","مراحل")
+        val allRows=listOf(peopleRows,taskRows,assignmentRows,stageRows)
+        contentResolver.openOutputStream(uri)?.use { raw ->
+            ZipOutputStream(raw).use { zip ->
+                fun entry(path:String,content:String) { zip.putNextEntry(ZipEntry(path)); zip.write(content.toByteArray(Charsets.UTF_8)); zip.closeEntry() }
+                entry("[Content_Types].xml","<?xml version=\"1.0\" encoding=\"UTF-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>"+(1..4).joinToString("") { "<Override PartName=\"/xl/worksheets/sheet$it.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" }+"</Types>")
+                entry("_rels/.rels","<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>")
+                entry("xl/workbook.xml","<?xml version=\"1.0\" encoding=\"UTF-8\"?><workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets>"+sheets.mapIndexed { i,n -> "<sheet name=\"$n\" sheetId=\"${i+1}\" r:id=\"rId${i+1}\"/>" }.joinToString("")+"</sheets></workbook>")
+                entry("xl/_rels/workbook.xml.rels","<?xml version=\"1.0\" encoding=\"UTF-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"+(1..4).joinToString("") { "<Relationship Id=\"rId$it\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet$it.xml\"/>" }+"</Relationships>")
+                allRows.forEachIndexed { i,rows -> entry("xl/worksheets/sheet${i+1}.xml",sheetXml(rows)) }
+            }
+        } ?: throw IllegalStateException("امکان نوشتن فایل وجود ندارد")
+    }
     private fun showDrawer() {
         val choices=arrayOf("خانه و وظایف","نفرات","پشتیبان‌گیری Excel","بازیابی از Excel","تنظیمات")
         AlertDialog.Builder(this).setTitle("منوی برنامه").setItems(choices) { _,which ->
-            when(which) { 0->render(); 1->peopleScreen(); 2->toast("پشتیبان‌گیری Excel در مرحله بعد فعال می‌شود"); 3->toast("بازیابی Excel در مرحله بعد فعال می‌شود"); else->toast("تنظیمات در نسخه بعدی") }
+            when(which) { 0->render(); 1->peopleScreen(); 2->createBackupFile(); 3->toast("بازیابی Excel در مرحله بعد فعال می‌شود"); else->toast("تنظیمات در نسخه بعدی") }
         }.show()
     }
     private fun addTaskDialog() {
