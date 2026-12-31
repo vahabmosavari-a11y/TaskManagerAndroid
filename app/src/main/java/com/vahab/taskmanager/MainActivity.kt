@@ -33,7 +33,7 @@ data class StageItem(val id: Long, val description: String, val letterNo: String
 
 class Db(context: android.content.Context) : SQLiteOpenHelper(context, "tasks.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE)")
+        db.execSQL("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, phone TEXT DEFAULT '', national_id TEXT DEFAULT '', position TEXT DEFAULT '', department TEXT DEFAULT '', notes TEXT DEFAULT '')")
         db.execSQL("CREATE TABLE tasks(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, description TEXT, letter_no TEXT, start_date TEXT, deadline TEXT, status TEXT)")
         db.execSQL("CREATE TABLE assignments(task_id INTEGER, person_id INTEGER, PRIMARY KEY(task_id, person_id))")
         db.execSQL("CREATE TABLE stages(id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER, description TEXT, letter_no TEXT, stage_date TEXT, status TEXT)")
